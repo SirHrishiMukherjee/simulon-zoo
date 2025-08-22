@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Simulonic Morphing Polyhedra — Full Keyboard Controls</title>
+  <style>
+    :root{ --bg:#0a0d17; --panel:#141426; --ink:#eaf1ff; --muted:#a8b3c9; --accent:#61dafb; --ok:#6ee7a6; --warn:#fbbf24; }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial,sans-serif;overflow:hidden}
+    #ui{position:fixed;top:12px;left:12px;z-index:30;display:flex;gap:10px;align-items:center;background:rgba(20,20,36,.85);padding:10px 12px;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+    #ui .group{display:flex;gap:8px;align-items:center}
+    button{appearance:none;border:0;background:#1e90ff;color:white;padding:8px 12px;border-radius:999px;font-weight:700;cursor:pointer}
+    button:active{transform:translateY(1px)}
+    #modeLbl{font-weight:800;color:#c7e1ff;margin-left:4px}
+    #fallbackBanner{position:fixed;left:50%;transform:translateX(-50%);top:12px;z-index:25;background:rgba(255,255,255,.06);color:#ffd35c;padding:6px 10px;border-radius:10px;display:none}
+    #help{position:fixed;right:12px;top:12px;background:rgba(255,255,255,.08);padding:8px 12px;border-radius:10px;backdrop-filter:blur(6px);z-index:30;max-width:40ch}
+    #grid{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:30;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:8px 10px;display:flex;gap:10px;align-items:center}
+    .led{width:10px;height:10px;border-radius:50%;background:#2a3242;box-shadow:0 0 0 0 rgba(103,214,255,0);transition:box-shadow .08s ease}
+    .led.on{background:#67d6ff;box-shadow:0 0 10px 2px rgba(103,214,255,.9)}
+    #hotkeys{position:fixed;left:50%;transform:translateX(-50%);top:50px;z-index:29;background:rgba(0,0,0,.35);padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);font-size:12px;line-height:1.4}
+    canvas{display:block;width:100vw;height:100vh}
+    .note-bubble{position:fixed;font-size:16px;font-weight:700;color:var(--accent);pointer-events:none;text-shadow:0 2px 6px rgba(0,0,0,.35);animation:floatUp 4s linear forwards}
+    @keyframes floatUp{0%{transform:translateY(0);opacity:1}100%{transform:translateY(-200px);opacity:0}}
+    .toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:rgba(20,20,36,.9);color:#eaf1ff;padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);z-index:40;opacity:0;animation:fade .9s ease}
+    @keyframes fade{0%{opacity:0;transform:translateX(-50%) translateY(8px)}20%{opacity:1;transform:translateX(-50%) translateY(0)}80%{opacity:1}100%{opacity:0}}
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <button id="startStop">Start / Stop (Space)</button>
+    <div class="group">
+      <label class="seg" style="display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:4px;cursor:pointer">
+        <input type="checkbox" id="autoViz" checked>
+        <span>Auto Viz (V)</span>
+      </label>
+    </div>
+    <div class="group seg" style="padding:4px">
+      <label>Tempo <input id="tempo" type="range" min="110" max="128" value="124" step="1" style="width:120px"></label>
+      <span id="tempoVal">124</span> BPM (Z/X ±1, Shift+Z/X ±5)
+    </div>
+    <div class="group seg" style="padding:4px">
+      <label>Key 
+        <select id="keySel">
+          <option value="A">A</option>
+          <option value="G#">G#</option>
+          <option value="F#">F#</option>
+          <option value="E">E</option>
+          <option value="D">D</option>
+          <option value="C#">C#</option>
+        </select>
+      </label>
+      <span>(Q/W prev/next)</span>
+      <select id="modeSel">
+        <option value="aeolian" selected>Aeolian</option>
+        <option value="dorian">Dorian</option>
+        <option value="pentatonic">Pentatonic</option>
+      </select>
+      <span>(M cycle)</span>
+    </div>
+    <button id="regen">Regenerate (R)</button>
+    <span id="modeLbl">Keyboard: ready</span>
+  </div>
+  <div id="fallbackBanner">WebGL unavailable — using 2D fallback</div>
+  <div id="help">Shapes: <b>A</b> Allism, <b>S</b> Nullism, <b>D</b> Everything, <b>F</b> Nothing, <b>G</b> Anything · Visual: <b>P</b> Pulse, <b>H</b> Hue-shift · Mix: <b>U</b> Ducking, <b>T</b> Swing · Transport: <b>Space</b> Start/Stop</div>
+  <div id="hotkeys">Keys → Space: Start/Stop · R: Regenerate · Z/X: Tempo ±1 (Shift ±5) · Q/W: Prev/Next Key · M: Cycle Scale Mode · V: Toggle Auto‑Viz · A/S/D/F/G: Shape · P: Pulse · H: Hue · U: Duck · T: Swing</div>
+  <div id="grid"></div>
+  <canvas id="viewport"></canvas>
+
+  <script type="module">
+    // ===== Utility
+    const toast=(txt)=>{ const t=document.createElement('div'); t.className='toast'; t.textContent=txt; document.body.appendChild(t); setTimeout(()=>t.remove(), 900) };
+    const isTyping=()=>{ const el=document.activeElement; return el && ['INPUT','SELECT','TEXTAREA'].includes(el.tagName) };
+
+    // ===== Capability check =====
+    function hasWebGL(){ try{const c=document.createElement('canvas'); return !!(c.getContext('webgl2')||c.getContext('webgl'))}catch(e){return false} }
+
+    // ===== Renderer abstraction =====
+    const viewport=document.getElementById('viewport');
+    let updateShape=(/*mode*/)=>{}; let resize=()=>{}; let pulse=()=>{}; let hueShift=()=>{};
+
+    async function startThree(){
+      const THREE = await import('https://unpkg.com/three@0.161.0/build/three.module.js');
+      const renderer=new THREE.WebGLRenderer({canvas:viewport,antialias:true,alpha:true});
+      renderer.setPixelRatio(Math.min(devicePixelRatio||1,2)); renderer.setSize(innerWidth,innerHeight);
+      const scene=new THREE.Scene();
+      const camera=new THREE.PerspectiveCamera(50, innerWidth/innerHeight, .1, 1000); camera.position.z=3; camera.lookAt(0,0,0);
+      scene.add(new THREE.AmbientLight(0x404040,1.2)); const key=new THREE.PointLight(0xffffff,1,100); key.position.set(5,5,5); scene.add(key);
+      const material=new THREE.MeshPhongMaterial({color:0x4a78ff,shininess:90,emissive:0x111622,specular:0xffffff});
+      let shape=null, currentMode=null, emissiveBase=material.emissiveIntensity||1;
+      function geometryFor(mode){ switch(mode){ case 'allism': return new THREE.IcosahedronGeometry(1); case 'nullism': return new THREE.OctahedronGeometry(1); case 'everything': return new THREE.DodecahedronGeometry(1); case 'nothing': return new THREE.TetrahedronGeometry(1); case 'anything': return new THREE.BoxGeometry(1,1,1); default: return new THREE.SphereGeometry(1,64,64); } }
+      updateShape=(mode)=>{ if(mode===currentMode) return; if(shape){ scene.remove(shape); shape.geometry.dispose() } shape=new THREE.Mesh(geometryFor(mode), material); scene.add(shape); currentMode=mode };
+      pulse=(amp=1)=>{ if(!shape) return; const s=1+0.05*amp; shape.scale.set(s,s,s); setTimeout(()=>{ if(shape) shape.scale.set(1,1,1) }, 80) };
+      hueShift=(amt=0.04)=>{ if(!shape) return; const c=shape.material.color; const hsl={h:0,s:0,l:0}; c.getHSL(hsl); hsl.h=(hsl.h+amt)%1; c.setHSL(hsl.h,hsl.s,hsl.l); material.emissiveIntensity = 1.2; setTimeout(()=>{ material.emissiveIntensity = emissiveBase }, 120) };
+      function animate(){ requestAnimationFrame(animate); if(shape){ shape.rotation.y+=.005; shape.rotation.x+=.003 } renderer.render(scene,camera) } animate();
+      resize=()=>{ const w=innerWidth,h=innerHeight; camera.aspect=w/h; camera.updateProjectionMatrix(); renderer.setSize(w,h); renderer.setPixelRatio(Math.min(devicePixelRatio||1,2)); };
+      updateShape('allism'); document.getElementById('fallbackBanner').style.display='none';
+    }
+
+    function startCanvas2D(){
+      const ctx=viewport.getContext('2d');
+      function setSize(){ viewport.width=innerWidth; viewport.height=innerHeight } setSize();
+      const camZ=3, f=400; let rx=0, ry=0; let verts=[], edges=[]; let currentMode=null; const phi=(1+Math.sqrt(5))/2;
+      function vertsFor(mode){ const v=[]; if(mode==='anything'){ const s=1; const c=[-s,s]; for(const x of c)for(const y of c)for(const z of c)v.push([x,y,z]); } else if(mode==='nothing'){ v.push([1,1,1],[-1,-1,1],[-1,1,-1],[1,-1,-1]); } else if(mode==='nullism'){ v.push([1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]); } else if(mode==='allism'){ const a=1,b=phi; const pts=[[0,-a,-b],[0,-a,b],[0,a,-b],[0,a,b],[-a,-b,0],[-a,b,0],[a,-b,0],[a,b,0],[-b,0,-a],[-b,0,a],[b,0,-a],[b,0,a]]; for(const p of pts)v.push(p); } else if(mode==='everything'){ const a=1,b=1/phi,c=phi; const pts=[]; for(const x of [-a,a]) for(const y of [-a,a]) for(const z of [-a,a]) pts.push([x,y,z]); const add=(x,y,z)=>pts.push([x,y,z]); for(const sx of [-1,1]) for(const sy of [-1,1]){ add(0, sy*b, sx*c); add(sx*b, sy*c, 0); add(sx*c, 0, sy*b); } for(const p of pts)v.push(p); } else { const n=24; for(let i=0;i<n;i++){ const th=i/n*Math.PI*2; v.push([Math.cos(th),Math.sin(th),0]); } } const maxR=Math.max(...v.map(([x,y,z])=>Math.hypot(x,y,z))); return v.map(([x,y,z])=>[x/maxR,y/maxR,z/maxR]); }
+      function buildEdges(v){ const E=[]; let min=Infinity; const d=[]; for(let i=0;i<v.length;i++){d[i]=[]; for(let j=i+1;j<v.length;j++){const dx=v[i][0]-v[j][0],dy=v[i][1]-v[j][1],dz=v[i][2]-v[j][2]; const dist=Math.hypot(dx,dy,dz); d[i][j]=dist; if(dist<min) min=dist; }} const thr=min*1.05; for(let i=0;i<v.length;i++) for(let j=i+1;j<v.length;j++){ if(d[i][j]<=thr) E.push([i,j]); } return E; }
+      function project([x,y,z]){ const tz=z+camZ; const s=f/(tz||1e-3); return [viewport.width/2+x*s, viewport.height/2+y*s, tz]; }
+      function rotate([x,y,z]){ const cx=Math.cos(rx), sx=Math.sin(rx), cy=Math.cos(ry), sy=Math.sin(ry); let y1=y*cx - z*sx, z1=y*sx + z*cx; let x2=x*cy + z1*sy, z2=-x*sy + z1*cy; return [x2,y1,z2]; }
+      function update2D(mode){ if(mode===currentMode) return; verts=vertsFor(mode); edges=buildEdges(verts); currentMode=mode; }
+      updateShape=(mode)=>update2D(mode);
+      pulse=(amp=1)=>{ rx+=0.06*amp; ry+=0.06*amp };
+      hueShift=()=>{};
+      function draw(){ ctx.clearRect(0,0,viewport.width,viewport.height); if(!verts.length) return; rx+=.003; ry+=.005; const transformed=verts.map(rotate).map(project); const depth=edges.map(([i,j],idx)=>({idx, z:(transformed[i][2]+transformed[j][2])*.5})).sort((a,b)=>b.z-a.z); ctx.lineWidth=1.25; ctx.strokeStyle='rgba(120,170,255,.9)'; for(const {idx} of depth){ const [i,j]=edges[idx]; const [x1,y1]=transformed[i], [x2,y2]=transformed[j]; ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke(); } ctx.fillStyle='rgba(255,255,255,.9)'; for(const [x,y] of transformed){ ctx.beginPath(); ctx.arc(x,y,2,0,Math.PI*2); ctx.fill(); } requestAnimationFrame(draw); }
+      requestAnimationFrame(draw);
+      resize=()=>{ viewport.width=innerWidth; viewport.height=innerHeight };
+      updateShape('allism'); document.getElementById('fallbackBanner').style.display='block';
+    }
+
+    if(hasWebGL()){
+      try{ await startThree() } catch(e){ console.warn('Three failed, switching to 2D', e); startCanvas2D() }
+    } else { startCanvas2D() }
+
+    // ===== Music Engine (from Zhu-style)
+    const startStop=document.getElementById('startStop');
+    const autoViz=document.getElementById('autoViz');
+    const tempo=document.getElementById('tempo');
+    const tempoVal=document.getElementById('tempoVal');
+    const keySel=document.getElementById('keySel');
+    const modeSel=document.getElementById('modeSel');
+    const regen=document.getElementById('regen');
+    const grid=document.getElementById('grid');
+
+    const modes=['allism','nullism','everything','nothing','anything'];
+    let vizAuto=true; autoViz.addEventListener('change',e=>{vizAuto=e.target.checked; toast('Auto‑Viz: '+(vizAuto?'ON':'OFF'))});
+
+    const leds=[]; for(let i=0;i<16;i++){ const d=document.createElement('div'); d.className='led'; grid.appendChild(d); leds.push(d); }
+
+    let audioCtx=null; let master=null; let mixBus=null; let duckBus=null; let duckGain=null; let duckEnabled=true; let swingEnabled=true; let openHatEnabled=true;
+
+    function ensureAudio(){ if(!audioCtx){ const C=(window.AudioContext||window.webkitAudioContext); try{ audioCtx=new C() }catch(e){ console.warn('Audio init failed', e); audioCtx=null } if(audioCtx){ master=audioCtx.createGain(); master.gain.value=.9; master.connect(audioCtx.destination);
+        duckGain=audioCtx.createGain(); duckGain.gain.value=1; duckGain.connect(master);
+        mixBus=audioCtx.createGain(); mixBus.gain.value=.9; mixBus.connect(duckGain);
+      }} if(audioCtx && audioCtx.state==='suspended'){ audioCtx.resume().catch(()=>{}) } return audioCtx }
+
+    const keyOrder=['A','G#','F#','E','D','C#'];
+    const keyToMidiRoot={ 'A':57, 'G#':56, 'F#':54, 'E':52, 'D':50, 'C#':49 };
+    function scaleDegrees(mode){ if(mode==='dorian') return [0,2,3,5,7,9,10]; if(mode==='pentatonic') return [0,3,5,7,10]; return [0,2,3,5,7,8,10]; }
+    function midiFromDegree(root, deg){ const semis=scaleDegrees(modeSel.value); const oct=Math.floor(deg/semis.length); const step=semis[deg%semis.length]; return root + step + 12*oct }
+
+    function kick(time){ const ctx=audioCtx; const o=ctx.createOscillator(); const g=ctx.createGain(); o.type='sine'; o.frequency.setValueAtTime(150,time); o.frequency.exponentialRampToValueAtTime(45,time+.12); g.gain.setValueAtTime(1,time); g.gain.exponentialRampToValueAtTime(0.001,time+.28); o.connect(g).connect(master); o.start(time); o.stop(time+.35); if(duckGain && duckEnabled){ duckGain.gain.cancelScheduledValues(time); duckGain.gain.setValueAtTime(.25,time+.01); duckGain.gain.exponentialRampToValueAtTime(1,time+.34) } if(vizAuto) pulse(1); }
+    function clap(time){ const ctx=audioCtx; const b=noiseBuffer(); const s=ctx.createBufferSource(); s.buffer=b; const bp=ctx.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=2000; const g=ctx.createGain(); g.gain.setValueAtTime(.5,time); g.gain.exponentialRampToValueAtTime(0.001,time+.25); s.connect(bp).connect(g).connect(mixBus); s.start(time); s.stop(time+.3) }
+    function hat(time, open=false){ if(!openHatEnabled && open) return; const ctx=audioCtx; const s=ctx.createBufferSource(); s.buffer=hatBuffer(); const hp=ctx.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=7000; const g=ctx.createGain(); g.gain.setValueAtTime(open?.18:.08,time); g.gain.exponentialRampToValueAtTime(0.001,time+(open?.25:.08)); s.connect(hp).connect(g).connect(mixBus); s.start(time); s.stop(time+(open?.3:.1)) }
+    let _noiseBuf=null, _hatBuf=null; function noiseBuffer(){ if(_noiseBuf) return _noiseBuf; const len=audioCtx.sampleRate*.5; const b=audioCtx.createBuffer(1,len,audioCtx.sampleRate); const d=b.getChannelData(0); for(let i=0;i<len;i++) d[i]=Math.random()*2-1; _noiseBuf=b; return b }
+    function hatBuffer(){ if(_hatBuf) return _hatBuf; const len=audioCtx.sampleRate*.08; const b=audioCtx.createBuffer(1,len,audioCtx.sampleRate); const d=b.getChannelData(0); for(let i=0;i<len;i++){ d[i]=(Math.random()*2-1); } _hatBuf=b; return b }
+
+    function synthVoice(time, midi, {type='sawtooth', gain=.2, attack=.005, decay=.12, sustain=.12, release=.08, cutoff=1200}={}){
+      const ctx=audioCtx; const o=ctx.createOscillator(); const g=ctx.createGain(); const f=ctx.createBiquadFilter(); f.type='lowpass'; f.frequency.setValueAtTime(cutoff,time);
+      const freq=440*Math.pow(2,(midi-69)/12);
+      o.type=type; o.frequency.setValueAtTime(freq,time);
+      g.gain.setValueAtTime(0,time); g.gain.linearRampToValueAtTime(gain,time+attack); g.gain.linearRampToValueAtTime(gain*sustain,time+attack+decay); g.gain.linearRampToValueAtTime(0,time+attack+decay+release);
+      o.connect(f).connect(mixBus); f.connect(g);
+      o.start(time); o.stop(time+attack+decay+release+0.02);
+      return {o,g,f}
+    }
+
+    // Patterns
+    let bassPattern=[], leadPattern=[]; 
+    function generatePatterns(){
+      const root=keyToMidiRoot[keySel.value];
+      const bassRoot=root-12;
+      const pent=[0,3,5,7,10]; const blues=[6];
+      bassPattern=[]; leadPattern=[];
+      const bassSteps=[0,2,4,6,8,10,12,14];
+      for(const s of bassSteps){ const deg = [0,0,3,4,0,2,4,3][Math.floor(Math.random()*8)]; const note = midiFromDegree(bassRoot, deg) + (Math.random()<0.25? -12:0); bassPattern.push({step:s, midi:note, len:2}); }
+      const candidates=[1,3,5,7,10,11,13,15];
+      for(const s of candidates){ if(Math.random()<0.65){ const useBlues=Math.random()<0.18; const pool=useBlues?pent.concat(blues):pent; const deg=pool[Math.floor(Math.random()*pool.length)]; const oct= (Math.random()<0.5?1:2); const note = midiFromDegree(root+12, deg + oct*pool.length); const len = (Math.random()<0.5?1:2); leadPattern.push({step:s, midi:note, len}); } }
+      toast('Melody regenerated');
+    }
+
+    // Scheduler
+    let isPlaying=false; let currentStep=0; let nextNoteTime=0; let lookahead=0.025; let scheduleAhead=0.15;
+    function nextStep(){ const secPerBeat = 60 / parseInt(tempo.value,10); const secPer16 = secPerBeat/4; nextNoteTime += secPer16; currentStep = (currentStep+1)%16 }
+    function schedule(time, step){
+      leds.forEach((d,i)=>d.classList.toggle('on', i===step));
+      if(step%4===0) kick(time);
+      if(step%2===1) hat(time);
+      if(step%8===4) clap(time);
+      if(step===12 && Math.random()<0.4) hat(time,true);
+      // Bass
+      for(const ev of bassPattern){ if(ev.step===step){ const swing = (step%2===1 && swingEnabled)? swingOffset():0; synthVoice(time+swing, ev.midi, {type:'sawtooth', gain:.25, attack:.004, decay:.08, sustain:.18, release:.12, cutoff:900}); if(vizAuto) pulse(.6); }}
+      // Lead
+      for(const ev of leadPattern){ if(ev.step===step){ const swing = (step%2===1 && swingEnabled)? swingOffset():0; const v=synthVoice(time+swing, ev.midi, {type:'square', gain:.18, attack:.006, decay:.14, sustain:.2, release:.16, cutoff:1800}); const d=audioCtx.createDelay(0.35); d.delayTime.value=0.28; const fb=audioCtx.createGain(); fb.gain.value=.25; v.f.connect(d).connect(fb).connect(mixBus); fb.connect(d); if(vizAuto) hueShift(0.03); }}
+    }
+    function swingOffset(){ const bpm=parseInt(tempo.value,10); const secPerBeat=60/bpm; const secPer16=secPerBeat/4; return secPer16*0.08 }
+
+    function scheduler(){ while(nextNoteTime < audioCtx.currentTime + scheduleAhead){ schedule(nextNoteTime, currentStep); nextStep(); } }
+
+    let timerID=null;
+    function start(){ ensureAudio(); generatePatterns(); isPlaying=true; currentStep=0; nextNoteTime=audioCtx.currentTime+0.05; timerID=setInterval(scheduler, lookahead*1000); toast('Start') }
+    function stop(){ isPlaying=false; clearInterval(timerID); leds.forEach(d=>d.classList.remove('on')); toast('Stop') }
+
+    // ===== Keyboard mappings =====
+    const setShapeByKey=(k)=>{ const map={a:'allism', s:'nullism', d:'everything', f:'nothing', g:'anything'}; const m=map[k]; if(m){ updateShape(m); toast('Shape: '+m) } };
+    const cycleKey=(dir)=>{ const idx=keyOrder.indexOf(keySel.value); const n=(idx+dir+keyOrder.length)%keyOrder.length; keySel.value=keyOrder[n]; toast('Key: '+keySel.value); generatePatterns(); };
+    const cycleScale=()=>{ const opts=['aeolian','dorian','pentatonic']; const i=opts.indexOf(modeSel.value); modeSel.value=opts[(i+1)%opts.length]; toast('Scale: '+modeSel.options[modeSel.selectedIndex].text); generatePatterns(); };
+
+    window.addEventListener('keydown',(e)=>{
+      if(isTyping()) return;
+      const k=e.key.toLowerCase();
+      if(k===' '){ e.preventDefault(); if(!audioCtx || audioCtx.state!=='running'){ ensureAudio(); } if(!isPlaying){ start() } else { stop() } return }
+      if(k==='r'){ generatePatterns(); return }
+      if(k==='z'){ const step=e.shiftKey?5:1; tempo.value=Math.max(parseInt(tempo.min), parseInt(tempo.value)-step); tempoVal.textContent=tempo.value; toast('Tempo: '+tempo.value+' BPM'); return }
+      if(k==='x'){ const step=e.shiftKey?5:1; tempo.value=Math.min(parseInt(tempo.max), parseInt(tempo.value)+step); tempoVal.textContent=tempo.value; toast('Tempo: '+tempo.value+' BPM'); return }
+      if(k==='q'){ cycleKey(-1); return }
+      if(k==='w'){ cycleKey(1); return }
+      if(k==='m'){ cycleScale(); return }
+      if(k==='v'){ const cb=document.getElementById('autoViz'); cb.checked=!cb.checked; cb.dispatchEvent(new Event('change')); return }
+      if(k==='p'){ pulse(1); return }
+      if(k==='h'){ hueShift(0.05); return }
+      if(k==='u'){ duckEnabled=!duckEnabled; toast('Ducking: '+(duckEnabled?'ON':'OFF')); return }
+      if(k==='t'){ swingEnabled=!swingEnabled; toast('Swing: '+(swingEnabled?'ON':'OFF')); return }
+      // shapes
+      if(['a','s','d','f','g'].includes(k)){ setShapeByKey(k); return }
+    });
+
+    // ===== UI events =====
+    startStop.addEventListener('click', ()=>{ if(!audioCtx || audioCtx.state!=='running'){ ensureAudio(); } if(!isPlaying){ start() } else { stop() } });
+    tempo.addEventListener('input', ()=>{ tempoVal.textContent=tempo.value });
+    regen.addEventListener('click', ()=>{ if(!audioCtx) ensureAudio(); generatePatterns() });
+
+    // Init
+    tempoVal.textContent=tempo.value; generatePatterns(); updateShape('allism');
+
+    // Resize
+    window.addEventListener('resize', ()=>resize&&resize());
+  </script>
+</body>
+</html>
